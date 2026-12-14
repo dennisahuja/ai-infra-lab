@@ -1,0 +1,47 @@
+# ai-infra-lab
+
+[![ci](https://github.com/dennisahuja/ai-infra-lab/actions/workflows/ci.yml/badge.svg)](https://github.com/dennisahuja/ai-infra-lab/actions/workflows/ci.yml)
+![python](https://img.shields.io/badge/python-3.11%2B-blue)
+![license](https://img.shields.io/badge/license-MIT-green)
+
+A hands-on lab for **MLOps and AI infrastructure**: the work between
+"the model works in a notebook" and "the model serves production traffic within
+SLO at a sane cost".
+
+Each module is small, runnable and tested, and answers one concrete production
+question about GPU capacity, LLM serving, observability, evaluation, or
+Kubernetes-native ML platforms.
+
+## Modules
+
+<!-- MODULES:START -->
+| #  | Module | Question it answers |
+|----|--------|---------------------|
+| 01 | [llm-memory-estimator](modules/01-llm-memory-estimator) | Will this model fit on this GPU, and how many concurrent sequences can it serve? |
+<!-- MODULES:END -->
+
+See [ROADMAP.md](ROADMAP.md) for what's next.
+
+## Quickstart
+
+```bash
+git clone https://github.com/dennisahuja/ai-infra-lab && cd ai-infra-lab
+uv sync --all-groups
+uv run pytest
+
+uv run python modules/01-llm-memory-estimator/memest.py --model llama-3.1-70b --sweep
+```
+
+## Conventions
+- One directory per module: `modules/NN-name/` with a `README.md`, source, and tests.
+- Every file name is unique across the repo, so pytest can collect all modules together.
+- Prefer the standard library. Any dependency a module needs goes in `pyproject.toml`.
+- Each README covers the problem, the approach, how to run it, what the results
+  show, and the limitations.
+
+## About
+Built by [Dennis Ahuja](https://github.com/dennisahuja), Senior SRE working on
+AI/ML infrastructure: Kubernetes, GPU platforms, LLM serving and GitOps.
+
+## License
+MIT
