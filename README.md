@@ -18,6 +18,7 @@ Kubernetes-native ML platforms.
 | #  | Module | Question it answers |
 |----|--------|---------------------|
 | 01 | [llm-memory-estimator](modules/01-llm-memory-estimator) | Will this model fit on this GPU, and how many concurrent sequences can it serve? |
+| 02 | [token-rate-limiter](modules/02-token-rate-limiter) | How do you rate-limit an LLM gateway by tokens per minute, per tenant, fairly? |
 <!-- MODULES:END -->
 
 See [ROADMAP.md](ROADMAP.md) for what's next.
