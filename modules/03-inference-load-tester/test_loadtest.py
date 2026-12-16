@@ -249,9 +249,10 @@ def test_bigger_batches_slow_every_token():
             return summarize(res, dur)
 
     one, sixteen = run(go(1)), run(go(16))
-    # step 4 ms -> 34 ms; generous bound for noisy CI timers
+    # step 4 ms -> 34 ms: TPOT ideally 8.5x worse, tok/s ideally 16/34 vs 1/4 = 1.88x better.
+    # Bounds are loose because CI timers overshoot short sleeps.
     assert sixteen.tpot["p50"] > 3 * one.tpot["p50"]
-    assert sixteen.output_tok_per_s > 2 * one.output_tok_per_s
+    assert sixteen.output_tok_per_s > 1.3 * one.output_tok_per_s
 
 
 def test_open_loop_measures_from_scheduled_time_avoiding_coordinated_omission():
