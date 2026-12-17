@@ -20,6 +20,7 @@ Kubernetes-native ML platforms.
 | 01 | [llm-memory-estimator](modules/01-llm-memory-estimator) | Will this model fit on this GPU, and how many concurrent sequences can it serve? |
 | 02 | [token-rate-limiter](modules/02-token-rate-limiter) | How do you rate-limit an LLM gateway by tokens per minute, per tenant, fairly? |
 | 03 | [inference-load-tester](modules/03-inference-load-tester) | What are TTFT, TPOT and p99 latency under load for an OpenAI-compatible endpoint? |
+| 04 | [drift-detector](modules/04-drift-detector) | Has the input or prediction distribution shifted (PSI, KS test), exposed as Prometheus metrics? |
 <!-- MODULES:END -->
 
 See [ROADMAP.md](ROADMAP.md) for what's next.
