@@ -1,0 +1,72 @@
+groups:
+  - name: "slo-llm-gateway-availability-recording"
+    rules:
+      - record: "slo:sli_error:ratio_rate5m"
+        expr: |
+          (sum(rate(llm_requests_total{job="llm-gateway",code=~"5.."}[5m])))
+          /
+          (sum(rate(llm_requests_total{job="llm-gateway"}[5m])))
+        labels:
+          slo: "llm-gateway-availability"
+      - record: "slo:sli_error:ratio_rate30m"
+        expr: |
+          (sum(rate(llm_requests_total{job="llm-gateway",code=~"5.."}[30m])))
+          /
+          (sum(rate(llm_requests_total{job="llm-gateway"}[30m])))
+        labels:
+          slo: "llm-gateway-availability"
+      - record: "slo:sli_error:ratio_rate1h"
+        expr: |
+          (sum(rate(llm_requests_total{job="llm-gateway",code=~"5.."}[1h])))
+          /
+          (sum(rate(llm_requests_total{job="llm-gateway"}[1h])))
+        labels:
+          slo: "llm-gateway-availability"
+      - record: "slo:sli_error:ratio_rate6h"
+        expr: |
+          (sum(rate(llm_requests_total{job="llm-gateway",code=~"5.."}[6h])))
+          /
+          (sum(rate(llm_requests_total{job="llm-gateway"}[6h])))
+        labels:
+          slo: "llm-gateway-availability"
+      - record: "slo:sli_error:ratio_rate3d"
+        expr: |
+          (sum(rate(llm_requests_total{job="llm-gateway",code=~"5.."}[3d])))
+          /
+          (sum(rate(llm_requests_total{job="llm-gateway"}[3d])))
+        labels:
+          slo: "llm-gateway-availability"
+  - name: "slo-llm-gateway-availability-alerts"
+    rules:
+      - alert: "ErrorBudgetBurn"
+        expr: |
+          (
+            slo:sli_error:ratio_rate1h{slo="llm-gateway-availability"} > 0.0144
+            and
+            slo:sli_error:ratio_rate5m{slo="llm-gateway-availability"} > 0.0144
+          )
+          or
+          (
+            slo:sli_error:ratio_rate6h{slo="llm-gateway-availability"} > 0.006
+            and
+            slo:sli_error:ratio_rate30m{slo="llm-gateway-availability"} > 0.006
+          )
+        labels:
+          severity: "page"
+          slo: "llm-gateway-availability"
+        annotations:
+          summary: "SLO llm-gateway-availability is burning its error budget (page)"
+          description: "Objective 99.9% over 30d. Windows: 1h/5m @ 14.4x, 6h/30m @ 6x."
+      - alert: "ErrorBudgetBurn"
+        expr: |
+          (
+            slo:sli_error:ratio_rate3d{slo="llm-gateway-availability"} > 0.001
+            and
+            slo:sli_error:ratio_rate6h{slo="llm-gateway-availability"} > 0.001
+          )
+        labels:
+          severity: "ticket"
+          slo: "llm-gateway-availability"
+        annotations:
+          summary: "SLO llm-gateway-availability is burning its error budget (ticket)"
+          description: "Objective 99.9% over 30d. Windows: 3d/6h @ 1x."

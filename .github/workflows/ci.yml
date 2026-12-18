@@ -16,6 +16,18 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: ${{ matrix.python-version }}
+      - name: Install promtool (checksum-verified)
+        env:
+          PROM_VERSION: "3.17.0"
+        run: |
+          base="https://github.com/prometheus/prometheus/releases/download/v${PROM_VERSION}"
+          tarball="prometheus-${PROM_VERSION}.linux-amd64.tar.gz"
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "$base/$tarball"
+          curl -fsSL "$base/sha256sums.txt" | grep " $tarball\$" | sha256sum -c -
+          tar xzf "$tarball"
+          echo "$RUNNER_TEMP/prometheus-${PROM_VERSION}.linux-amd64" >> "$GITHUB_PATH"
+          echo "REQUIRE_PROMTOOL=1" >> "$GITHUB_ENV"
       - run: uv sync --all-groups
       - run: uv run ruff check .
       - run: uv run ruff format --check .

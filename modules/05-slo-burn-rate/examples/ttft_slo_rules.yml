@@ -1,0 +1,82 @@
+groups:
+  - name: "slo-ttft-500ms-recording"
+    rules:
+      - record: "slo:sli_error:ratio_rate5m"
+        expr: |
+          1 - (
+            sum(rate(vllm:time_to_first_token_seconds_bucket{model_name="llama-3.1-8b",le="0.5"}[5m]))
+            /
+            sum(rate(vllm:time_to_first_token_seconds_count{model_name="llama-3.1-8b"}[5m]))
+          )
+        labels:
+          slo: "ttft-500ms"
+      - record: "slo:sli_error:ratio_rate30m"
+        expr: |
+          1 - (
+            sum(rate(vllm:time_to_first_token_seconds_bucket{model_name="llama-3.1-8b",le="0.5"}[30m]))
+            /
+            sum(rate(vllm:time_to_first_token_seconds_count{model_name="llama-3.1-8b"}[30m]))
+          )
+        labels:
+          slo: "ttft-500ms"
+      - record: "slo:sli_error:ratio_rate1h"
+        expr: |
+          1 - (
+            sum(rate(vllm:time_to_first_token_seconds_bucket{model_name="llama-3.1-8b",le="0.5"}[1h]))
+            /
+            sum(rate(vllm:time_to_first_token_seconds_count{model_name="llama-3.1-8b"}[1h]))
+          )
+        labels:
+          slo: "ttft-500ms"
+      - record: "slo:sli_error:ratio_rate6h"
+        expr: |
+          1 - (
+            sum(rate(vllm:time_to_first_token_seconds_bucket{model_name="llama-3.1-8b",le="0.5"}[6h]))
+            /
+            sum(rate(vllm:time_to_first_token_seconds_count{model_name="llama-3.1-8b"}[6h]))
+          )
+        labels:
+          slo: "ttft-500ms"
+      - record: "slo:sli_error:ratio_rate3d"
+        expr: |
+          1 - (
+            sum(rate(vllm:time_to_first_token_seconds_bucket{model_name="llama-3.1-8b",le="0.5"}[3d]))
+            /
+            sum(rate(vllm:time_to_first_token_seconds_count{model_name="llama-3.1-8b"}[3d]))
+          )
+        labels:
+          slo: "ttft-500ms"
+  - name: "slo-ttft-500ms-alerts"
+    rules:
+      - alert: "ErrorBudgetBurn"
+        expr: |
+          (
+            slo:sli_error:ratio_rate1h{slo="ttft-500ms"} > 0.144
+            and
+            slo:sli_error:ratio_rate5m{slo="ttft-500ms"} > 0.144
+          )
+          or
+          (
+            slo:sli_error:ratio_rate6h{slo="ttft-500ms"} > 0.06
+            and
+            slo:sli_error:ratio_rate30m{slo="ttft-500ms"} > 0.06
+          )
+        labels:
+          severity: "page"
+          slo: "ttft-500ms"
+        annotations:
+          summary: "SLO ttft-500ms is burning its error budget (page)"
+          description: "Objective 99% over 30d. Windows: 1h/5m @ 14.4x, 6h/30m @ 6x."
+      - alert: "ErrorBudgetBurn"
+        expr: |
+          (
+            slo:sli_error:ratio_rate3d{slo="ttft-500ms"} > 0.01
+            and
+            slo:sli_error:ratio_rate6h{slo="ttft-500ms"} > 0.01
+          )
+        labels:
+          severity: "ticket"
+          slo: "ttft-500ms"
+        annotations:
+          summary: "SLO ttft-500ms is burning its error budget (ticket)"
+          description: "Objective 99% over 30d. Windows: 3d/6h @ 1x."
