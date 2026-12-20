@@ -23,6 +23,7 @@ Kubernetes-native ML platforms.
 | 04 | [drift-detector](modules/04-drift-detector) | Has the input or prediction distribution shifted (PSI, KS test), exposed as Prometheus metrics? |
 | 05 | [slo-burn-rate](modules/05-slo-burn-rate) | How do you alert on an inference SLO with multi-window, multi-burn-rate rules? |
 | 06 | [semantic-cache](modules/06-semantic-cache) | When can a cached LLM answer be reused for a similar prompt, and what is the hit-rate/quality trade-off? |
+| 07 | [continuous-batching-sim](modules/07-continuous-batching-sim) | How do batch size and scheduling policy trade throughput for latency? |
 <!-- MODULES:END -->
 
 See [ROADMAP.md](ROADMAP.md) for what's next.
