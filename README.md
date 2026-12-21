@@ -24,6 +24,7 @@ Kubernetes-native ML platforms.
 | 05 | [slo-burn-rate](modules/05-slo-burn-rate) | How do you alert on an inference SLO with multi-window, multi-burn-rate rules? |
 | 06 | [semantic-cache](modules/06-semantic-cache) | When can a cached LLM answer be reused for a similar prompt, and what is the hit-rate/quality trade-off? |
 | 07 | [continuous-batching-sim](modules/07-continuous-batching-sim) | How do batch size and scheduling policy trade throughput for latency? |
+| 08 | [llm-eval-gate](modules/08-llm-eval-gate) | How do you block a model/prompt release in CI when a golden-set eval regresses? |
 <!-- MODULES:END -->
 
 See [ROADMAP.md](ROADMAP.md) for what's next.
