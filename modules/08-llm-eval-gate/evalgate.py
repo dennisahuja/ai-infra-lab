@@ -160,7 +160,11 @@ def wilson(k: int, n: int, alpha: float = 0.05) -> tuple[float, float]:
     den = 1 + z * z / n
     centre = (p + z * z / (2 * n)) / den
     half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / den
-    return max(0.0, centre - half), min(1.0, centre + half)
+    # The bounds are exactly 0 at k=0 and 1 at k=n; pin them, because floating-point
+    # cancellation leaves a platform-dependent ~1e-17 residue (seen on Linux, not macOS).
+    lo = 0.0 if k == 0 else max(0.0, centre - half)
+    hi = 1.0 if k == n else min(1.0, centre + half)
+    return lo, hi
 
 
 @dataclass(frozen=True)
