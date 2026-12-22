@@ -15,7 +15,7 @@ Status: ✅ done · 🚧 in progress · 🔜 planned
 | 06 | [semantic-cache](modules/06-semantic-cache) | When can a cached LLM answer be reused for a similar prompt, and what is the hit-rate/quality trade-off? | ✅ |
 | 07 | [continuous-batching-sim](modules/07-continuous-batching-sim) | How do batch size and scheduling policy trade throughput for latency? | ✅ |
 | 08 | [llm-eval-gate](modules/08-llm-eval-gate) | How do you block a model/prompt release in CI when a golden-set eval regresses? | ✅ |
-| 09 | vllm-on-k8s | Production manifests for vLLM on Kubernetes: GPU scheduling, probes, KEDA autoscaling on queue depth | 🔜 |
+| 09 | [vllm-on-k8s](modules/09-vllm-on-k8s) | Production manifests for vLLM on Kubernetes: GPU scheduling, probes, KEDA autoscaling (and why not on queue depth alone) | ✅ |
 | 10 | cost-per-million-tokens | Self-hosted vs API: what does 1M tokens really cost at a given utilization? | 🔜 |
 | 11 | model-registry | Versioning, stage promotion and lineage for model artifacts (SQLite-backed) | 🔜 |
 | 12 | canary-router | Shadow/canary routing between model versions with a statistical promote/rollback decision | 🔜 |
