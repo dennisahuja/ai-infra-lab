@@ -26,6 +26,7 @@ Kubernetes-native ML platforms.
 | 07 | [continuous-batching-sim](modules/07-continuous-batching-sim) | How do batch size and scheduling policy trade throughput for latency? |
 | 08 | [llm-eval-gate](modules/08-llm-eval-gate) | How do you block a model/prompt release in CI when a golden-set eval regresses? |
 | 09 | [vllm-on-k8s](modules/09-vllm-on-k8s) | Production manifests for vLLM on Kubernetes: GPU scheduling, probes, KEDA autoscaling (and why not on queue depth alone) |
+| 10 | [cost-per-million-tokens](modules/10-cost-per-million-tokens) | Self-hosted vs API: what does 1M tokens really cost at a given utilization? |
 <!-- MODULES:END -->
 
 See [ROADMAP.md](ROADMAP.md) for what's next.
