@@ -18,7 +18,7 @@ Status: ✅ done · 🚧 in progress · 🔜 planned
 | 09 | [vllm-on-k8s](modules/09-vllm-on-k8s) | Production manifests for vLLM on Kubernetes: GPU scheduling, probes, KEDA autoscaling (and why not on queue depth alone) | ✅ |
 | 10 | [cost-per-million-tokens](modules/10-cost-per-million-tokens) | Self-hosted vs API: what does 1M tokens really cost at a given utilization? | ✅ |
 | 11 | [model-registry](modules/11-model-registry) | Versioning, stage promotion and lineage for model artifacts (SQLite-backed) | ✅ |
-| 12 | canary-router | Shadow/canary routing between model versions with a statistical promote/rollback decision | 🔜 |
+| 12 | [canary-router](modules/12-canary-router) | Shadow/canary routing between model versions with a statistical promote/rollback decision | ✅ |
 | 13 | dcgm-gpu-report | Turn DCGM exporter metrics into a GPU utilization and waste report | 🔜 |
 | 14 | otel-genai-tracing | Trace LLM calls with OpenTelemetry GenAI semantic conventions | 🔜 |
 | 15 | pii-redaction-middleware | Redact PII from prompts and completions before they reach logs or vendors | 🔜 |
