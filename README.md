@@ -29,6 +29,7 @@ Kubernetes-native ML platforms.
 | 10 | [cost-per-million-tokens](modules/10-cost-per-million-tokens) | Self-hosted vs API: what does 1M tokens really cost at a given utilization? |
 | 11 | [model-registry](modules/11-model-registry) | Versioning, stage promotion and lineage for model artifacts (SQLite-backed) |
 | 12 | [canary-router](modules/12-canary-router) | Shadow/canary routing between model versions with a statistical promote/rollback decision |
+| 13 | [dcgm-gpu-report](modules/13-dcgm-gpu-report) | Turn DCGM exporter metrics into a GPU utilization and waste report |
 <!-- MODULES:END -->
 
 See [ROADMAP.md](ROADMAP.md) for what's next.

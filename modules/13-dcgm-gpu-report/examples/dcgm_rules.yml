@@ -1,0 +1,41 @@
+groups:
+  - name: "dcgm-normalise"
+    rules:
+      - record: "gpu:gpu_util:ratio"
+        expr: "max by (UUID, GPU_I_ID, namespace, pod, container) (DCGM_FI_DEV_GPU_UTIL_RATIO) or max by (UUID, GPU_I_ID, namespace, pod, container) (DCGM_FI_DEV_GPU_UTIL) / 100"
+      - record: "gpu:gr_active:ratio"
+        expr: "max by (UUID, GPU_I_ID, namespace, pod, container) (DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO) or max by (UUID, GPU_I_ID, namespace, pod, container) (DCGM_FI_PROF_GR_ENGINE_ACTIVE)"
+      - record: "gpu:sm_active:ratio"
+        expr: "max by (UUID, GPU_I_ID, namespace, pod, container) (DCGM_FI_PROF_SM_UTIL_RATIO) or max by (UUID, GPU_I_ID, namespace, pod, container) (DCGM_FI_PROF_SM_ACTIVE)"
+      - record: "gpu:tensor_active:ratio"
+        expr: "max by (UUID, GPU_I_ID, namespace, pod, container) (DCGM_FI_PROF_TENSOR_UTIL_RATIO) or max by (UUID, GPU_I_ID, namespace, pod, container) (DCGM_FI_PROF_PIPE_TENSOR_ACTIVE)"
+      - record: "gpu:fb_used:bytes"
+        expr: "max by (UUID, GPU_I_ID, namespace, pod, container) (DCGM_FI_DEV_FB_USED_BYTES) or max by (UUID, GPU_I_ID, namespace, pod, container) (DCGM_FI_DEV_FB_USED) * 1048576"
+      - record: "gpu:power:watts"
+        expr: "max by (UUID, GPU_I_ID, namespace, pod, container) (DCGM_FI_DEV_BOARD_POWER_WATTS) or max by (UUID, GPU_I_ID, namespace, pod, container) (DCGM_FI_DEV_POWER_USAGE)"
+      - record: "gpu:fb_capacity:bytes"
+        expr: "max by (UUID, GPU_I_ID, namespace, pod, container) (DCGM_FI_DEV_FB_CAPACITY_BYTES) or max by (UUID, GPU_I_ID, namespace, pod, container) (DCGM_FI_DEV_FB_USED + DCGM_FI_DEV_FB_FREE + DCGM_FI_DEV_FB_RESERVED) * 1048576"
+      - record: "gpu:busy:ratio"
+        expr: "gpu:gr_active:ratio or gpu:gpu_util:ratio"
+      - record: "namespace:gpu_allocated:count"
+        expr: "count by (namespace) (gpu:busy:ratio{pod!=\"\"})"
+      - record: "namespace:gpu_idle:count"
+        expr: "count by (namespace) (gpu:busy:ratio{pod!=\"\"} < 0.05)"
+  - name: "dcgm-waste-alerts"
+    rules:
+      - alert: "GPUAllocatedButIdle"
+        expr: "max_over_time(gpu:busy:ratio{pod!=\"\"}[30m]) < 0.05"
+        for: "90m"
+        labels:
+          severity: "ticket"
+        annotations:
+          summary: "GPU {{ $labels.UUID }} held by {{ $labels.namespace }}/{{ $labels.pod }} has been idle for 90m+"
+          description: "Graphics engine active below 5% for every sample of the last 30m, for 90m. Release the GPU or scale the workload to zero."
+      - alert: "DCGMMetricsMissing"
+        expr: "absent(DCGM_FI_DEV_GPU_UTIL_RATIO) and absent(DCGM_FI_DEV_GPU_UTIL)"
+        for: "10m"
+        labels:
+          severity: "ticket"
+        annotations:
+          summary: "No GPU utilisation series under either DCGM schema"
+          description: "dcgm-exporter is down or its metric list changed. Utilisation and idle reports are blind."
