@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Multi-window, multi-burn-rate SLO alerting for inference services.
 
-Standard library only. Four entry points:
+Standard library only. Entry points:
 
 * ``rules``: generate Prometheus recording + alerting rules for an availability SLI
   (error/total queries) or a latency SLI (a classic histogram and a threshold).
@@ -12,6 +12,11 @@ Standard library only. Four entry points:
   long window, and the multi-window multi-burn-rate (MWMBR) policy on detection
   time, reset time and false alarms.
 * ``budget``: how much error budget / downtime an objective allows.
+* ``rules --mode derived``: long windows computed from the 5m rate records
+  (ratio of sums) instead of raw ``rate(...[3d])``; plus budget-remaining rules.
+* ``derive``: measures exact vs ratio-of-sums vs avg-of-ratios (Sloth's period
+  window) on the demo month: window error, budget remaining, alert outcomes.
+* ``dashboard``: a Grafana dashboard JSON over the generated recording rules.
 
 Examples::
 
@@ -22,6 +27,8 @@ Examples::
         --latency-metric vllm:time_to_first_token_seconds --threshold 0.5
     python burnrate.py table --objective 0.999
     python burnrate.py simulate --seed 7
+    python burnrate.py derive --seed 7
+    python burnrate.py dashboard > slo_dashboard.json
 """
 
 from __future__ import annotations
@@ -159,6 +166,10 @@ class SLOSpec:
     period_days: int = 30
     policy: list[BurnWindow] = field(default_factory=list)
     ratio_template: str = ""  # optional override; uses $window
+    # "exact": every window is rate(raw)[W]/rate(raw)[W].
+    # "derived": windows longer than base are ratio-of-sums over the base rate records.
+    mode: str = "exact"
+    base_minutes: int = 5
 
     def __post_init__(self) -> None:
         _check_objective(self.objective)
@@ -167,6 +178,10 @@ class SLOSpec:
         for q in (self.error_query, self.total_query):
             if WINDOW_PLACEHOLDER not in q:
                 raise ValueError(f"query must contain {WINDOW_PLACEHOLDER}: {q}")
+        if self.mode not in ("exact", "derived"):
+            raise ValueError("mode must be 'exact' or 'derived'")
+        if self.base_minutes > min(self.windows()):
+            raise ValueError("base window must not be longer than the shortest alert window")
 
     @property
     def budget(self) -> float:
@@ -192,6 +207,7 @@ def latency_slo(
     threshold_seconds: float,
     selector: str = "",
     period_days: int = 30,
+    mode: str = "exact",
 ) -> SLOSpec:
     """SLI = share of requests slower than ``threshold_seconds`` in a classic histogram.
 
@@ -209,6 +225,7 @@ def latency_slo(
         total_query=total,
         period_days=period_days,
         ratio_template=f"1 - (\n  {good}\n  /\n  {total}\n)",
+        mode=mode,
     )
 
 
@@ -216,16 +233,70 @@ def record_name(minutes: int) -> str:
     return f"slo:sli_error:ratio_rate{prom_duration(minutes)}"
 
 
-def rule_groups(spec: SLOSpec) -> dict:
-    """Recording rules (one per distinct window) + one alert per severity."""
+def rate_record(kind: str, minutes: int) -> str:
+    """Base-window event rates, ``slo:sli_error:rate5m`` / ``slo:sli_total:rate5m``."""
+    return f"slo:sli_{kind}:rate{prom_duration(minutes)}"
+
+
+OBJECTIVE_RECORD = "slo:objective:ratio"
+BUDGET_RECORD = "slo:error_budget:remaining_ratio"
+
+
+def derived_ratio_expr(spec: SLOSpec, minutes: int) -> str:
+    """Long-window error ratio from the base rate records, weighted by traffic.
+
+    ``sum_over_time(err_rate5m[W]) / sum_over_time(total_rate5m[W])`` is a ratio of
+    sums, so each base interval counts in proportion to its traffic, like the exact
+    ``rate(err[W]) / rate(total[W])``. Averaging the 5m *ratios* instead
+    (``avg_over_time(ratio_rate5m[W])``) gives a quiet 3 a.m. interval the same weight
+    as the daily peak. ``derived_report`` measures that bias.
+    """
     sel = f'{{slo="{spec.name}"}}'
+    d, b = prom_duration(minutes), spec.base_minutes
+    return (
+        f"sum_over_time({rate_record('error', b)}{sel}[{d}])\n/\n"
+        f"sum_over_time({rate_record('total', b)}{sel}[{d}])"
+    )
+
+
+def rule_groups(spec: SLOSpec) -> dict:
+    """Recording rules + one burn alert per severity + a budget-exhausted alert.
+
+    Recording, in dependency order (Prometheus evaluates a group's rules in order,
+    so later rules see this evaluation's results of earlier ones):
+
+    * base-window error and total rates (inputs for derived windows and the budget);
+    * one error ratio per alert window, exact or derived per ``spec.mode``;
+    * the period-window ratio (always derived: an exact ``rate(...[30d])`` over raw
+      counters is the most expensive query an SLO can ask for);
+    * the objective as a series and the remaining error budget.
+    """
+    sel = f'{{slo="{spec.name}"}}'
+    labels = {"slo": spec.name}
+    b = spec.base_minutes
+
+    def rec(name: str, expr: str) -> dict:
+        return {"record": name, "expr": expr + "\n", "labels": dict(labels)}
+
     recording = [
-        {
-            "record": record_name(w),
-            "expr": spec.ratio_expr(w) + "\n",
-            "labels": {"slo": spec.name},
-        }
-        for w in spec.windows()
+        rec(
+            rate_record("error", b), spec.error_query.replace(WINDOW_PLACEHOLDER, prom_duration(b))
+        ),
+        rec(
+            rate_record("total", b), spec.total_query.replace(WINDOW_PLACEHOLDER, prom_duration(b))
+        ),
+    ]
+    for w in spec.windows():
+        exact = spec.mode == "exact" or w <= b
+        recording.append(
+            rec(record_name(w), spec.ratio_expr(w) if exact else derived_ratio_expr(spec, w))
+        )
+    period = spec.period_days * 1440
+    recording += [
+        rec(record_name(period), derived_ratio_expr(spec, period)),
+        rec(OBJECTIVE_RECORD, f"vector({fmt_num(spec.objective)})"),
+        # Not clamped: below 0 means the budget is overspent, and by how much.
+        rec(BUDGET_RECORD, f"1 - {record_name(period)}{sel} / {fmt_num(spec.budget)}"),
     ]
     alerts = []
     for severity in dict.fromkeys(r.severity for r in spec.policy):
@@ -255,11 +326,249 @@ def rule_groups(spec: SLOSpec) -> dict:
                 },
             }
         )
+    alerts.append(
+        {
+            "alert": "ErrorBudgetExhausted",
+            "expr": f"{BUDGET_RECORD}{sel} <= 0\n",
+            "for": "15m",
+            "labels": {"severity": "ticket", "slo": spec.name},
+            "annotations": {
+                "summary": f"SLO {spec.name} has spent its {spec.period_days}d error budget",
+                "description": (
+                    "Budget remaining {{ $value | humanizePercentage }}. Error-budget "
+                    "policy: freeze risky releases until it recovers."
+                ),
+            },
+        }
+    )
     return {
         "groups": [
             {"name": f"slo-{spec.name}-recording", "rules": recording},
             {"name": f"slo-{spec.name}-alerts", "rules": alerts},
         ]
+    }
+
+
+# ---------------------------------------------------------------------------
+# Grafana dashboard
+# ---------------------------------------------------------------------------
+
+DATASOURCE = {"type": "prometheus", "uid": "${datasource}"}
+BURN_COLORS = ["yellow", "orange", "red", "dark-red"]
+
+
+def _target(ref: str, expr: str, legend: str = "") -> dict:
+    return {"refId": ref, "datasource": DATASOURCE, "expr": expr, "legendFormat": legend}
+
+
+def _panel(pid: int, kind: str, title: str, grid: tuple[int, int, int, int], targets, **kw) -> dict:
+    x, y, w, h = grid
+    defaults = {"unit": kw.pop("unit", "short")}
+    if "thresholds" in kw:
+        defaults["thresholds"] = {"mode": "absolute", "steps": kw.pop("thresholds")}
+    if "decimals" in kw:
+        defaults["decimals"] = kw.pop("decimals")
+    if "min" in kw:
+        defaults["min"] = kw.pop("min")
+    if kind == "timeseries":
+        defaults["custom"] = {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "spanNulls": False,
+            "thresholdsStyle": {"mode": kw.pop("threshold_style", "off")},
+        }
+        options = {
+            "legend": {
+                "showLegend": True,
+                "displayMode": "table",
+                "placement": "bottom",
+                "calcs": ["max", "lastNotNull"],
+            },
+            "tooltip": {"mode": "multi", "sort": "desc"},
+        }
+    else:
+        options = {
+            "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": False},
+            "colorMode": "value",
+            "graphMode": "area",
+            "textMode": "auto",
+            "justifyMode": "auto",
+            "orientation": "auto",
+        }
+    panel = {
+        "id": pid,
+        "type": kind,
+        "title": title,
+        "description": kw.pop("description", ""),
+        "datasource": DATASOURCE,
+        "gridPos": {"x": x, "y": y, "w": w, "h": h},
+        "targets": targets,
+        "fieldConfig": {"defaults": defaults, "overrides": []},
+        "options": options,
+    }
+    if kw:
+        raise TypeError(f"unknown panel options: {sorted(kw)}")
+    return panel
+
+
+def dashboard(period_days: int = 30, policy: Sequence[BurnWindow] | None = None) -> dict:
+    """Grafana dashboard JSON over the generated recording rules.
+
+    It reads only ``slo:*`` records, never raw metrics, so it works for any SLO built
+    by ``rule_groups`` (availability or latency, exact or derived) and stays cheap: one
+    series per SLO per panel query. ``$slo`` is populated from ``slo:objective:ratio``.
+    Burn rate is computed per SLO as ``ratio / on(slo) (1 - objective)``, so SLOs with
+    different objectives share the same panels and the same burn thresholds.
+    """
+    policy = list(policy or workbook_policy(period_days))
+    period = period_days * 1440
+    windows = sorted({r.long_minutes for r in policy} | {r.short_minutes for r in policy})
+    sel = '{slo="$slo"}'
+    budget = f"(1 - {OBJECTIVE_RECORD}{sel})"
+    pd = prom_duration(period)
+    burns = sorted({r.burn for r in policy})
+    burn_steps = [{"color": "green", "value": None}] + [
+        {"color": BURN_COLORS[min(i, len(BURN_COLORS) - 1)], "value": round(b, 6)}
+        for i, b in enumerate(burns)
+    ]
+    rows = ", ".join(
+        f"{r.severity} {prom_duration(r.long_minutes)}/{prom_duration(r.short_minutes)}"
+        f" > {fmt_num(r.burn)}x"
+        for r in policy
+    )
+    firing = 'ALERTS{alertname=~"ErrorBudget.*", alertstate="firing", slo="$slo"}'
+    panels = [
+        _panel(
+            1,
+            "stat",
+            f"Error budget remaining ({pd})",
+            (0, 0, 6, 5),
+            [_target("A", f"{BUDGET_RECORD}{sel}")],
+            unit="percentunit",
+            decimals=1,
+            thresholds=[
+                {"color": "red", "value": None},
+                {"color": "orange", "value": 0},
+                {"color": "green", "value": 0.25},
+            ],
+            description="1 - error ratio over the period / (1 - objective). Below 0 = overspent.",
+        ),
+        _panel(
+            2,
+            "stat",
+            f"SLI ({pd})",
+            (6, 0, 6, 5),
+            [_target("A", f"1 - {record_name(period)}{sel}")],
+            unit="percentunit",
+            decimals=3,
+        ),
+        _panel(
+            3,
+            "stat",
+            "Objective",
+            (12, 0, 6, 5),
+            [_target("A", f"{OBJECTIVE_RECORD}{sel}")],
+            unit="percentunit",
+            decimals=3,
+        ),
+        _panel(
+            4,
+            "stat",
+            "Error-budget alerts firing",
+            (18, 0, 6, 5),
+            [_target("A", f"count({firing}) or vector(0)")],
+            thresholds=[{"color": "green", "value": None}, {"color": "red", "value": 1}],
+        ),
+        _panel(
+            5,
+            "timeseries",
+            "Burn rate by window",
+            (0, 5, 24, 9),
+            [
+                _target(
+                    chr(ord("A") + i),
+                    f"{record_name(w)}{sel} / on(slo) {budget}",
+                    prom_duration(w),
+                )
+                for i, w in enumerate(windows)
+            ],
+            min=0,
+            thresholds=burn_steps,
+            threshold_style="line",
+            description=f"1 = on budget. Threshold lines are the policy burns: {rows}.",
+        ),
+        _panel(
+            6,
+            "timeseries",
+            f"Error budget remaining ({pd}) over time",
+            (0, 14, 12, 8),
+            [_target("A", f"{BUDGET_RECORD}{sel}", "remaining")],
+            unit="percentunit",
+            thresholds=[{"color": "red", "value": None}, {"color": "green", "value": 0}],
+            threshold_style="line",
+        ),
+        _panel(
+            7,
+            "timeseries",
+            "Error ratio vs budget",
+            (12, 14, 12, 8),
+            [
+                _target("A", f"{record_name(windows[0])}{sel}", prom_duration(windows[0])),
+                _target("B", f"{record_name(60)}{sel}", "1h"),
+                _target("C", budget, "budget (burn 1)"),
+            ],
+            unit="percentunit",
+            min=0,
+        ),
+        _panel(
+            8,
+            "timeseries",
+            "Alert state",
+            (0, 22, 24, 6),
+            [_target("A", firing, "{{alertname}} {{severity}}")],
+            min=0,
+        ),
+    ]
+    if 60 not in windows:  # policy without a 1h window: plot the long page window instead
+        long0 = min(r.long_minutes for r in policy)
+        panels[6]["targets"][1] = _target("B", f"{record_name(long0)}{sel}", prom_duration(long0))
+    return {
+        "title": "SLO error budgets",
+        "uid": "slo-burn-rate",
+        "tags": ["slo", "ai-infra-lab"],
+        "timezone": "browser",
+        "editable": True,
+        "schemaVersion": 39,
+        "version": 1,
+        "refresh": "1m",
+        "time": {"from": "now-7d", "to": "now"},
+        "templating": {
+            "list": [
+                {
+                    "name": "datasource",
+                    "label": "Prometheus",
+                    "type": "datasource",
+                    "query": "prometheus",
+                    "current": {},
+                    "hide": 0,
+                },
+                {
+                    "name": "slo",
+                    "label": "SLO",
+                    "type": "query",
+                    "datasource": DATASOURCE,
+                    "query": f"label_values({OBJECTIVE_RECORD}, slo)",
+                    "definition": f"label_values({OBJECTIVE_RECORD}, slo)",
+                    "refresh": 2,
+                    "sort": 1,
+                    "current": {},
+                    "hide": 0,
+                },
+            ]
+        },
+        "annotations": {"list": []},
+        "panels": panels,
     }
 
 
@@ -350,6 +659,55 @@ class Traffic:
         tot = self.cum_t[t + 1] - self.cum_t[lo]
         return (self.cum_e[t + 1] - self.cum_e[lo]) / tot if tot else 0.0
 
+    def _base(self, base: int) -> tuple[list[float], list[float], list[float]]:
+        """Prefix sums of the per-minute base-window error/total counts and ratios.
+
+        Minute ``s`` holds the trailing ``base``-minute counts, which is what a
+        ``rate(x[5m])`` recording rule evaluated every minute stores (up to the
+        constant 1/base, which cancels in every ratio below).
+        """
+        cache = self.__dict__.setdefault("_base_cache", {})
+        if base not in cache:
+            pe, pt, pr = [0.0], [0.0], [0.0]
+            for s in range(len(self)):
+                lo = max(0, s + 1 - base)
+                e = self.cum_e[s + 1] - self.cum_e[lo]
+                t = self.cum_t[s + 1] - self.cum_t[lo]
+                pe.append(pe[-1] + e)
+                pt.append(pt[-1] + t)
+                pr.append(pr[-1] + (e / t if t else 0.0))
+            cache[base] = (pe, pt, pr)
+        return cache[base]
+
+    def derived_ratio(self, t: int, window: int, base: int = 5) -> float:
+        """Ratio of sums over the base records: ``sum_over_time(err5m[W]) /
+        sum_over_time(tot5m[W])``. Traffic-weighted, smeared by one base window."""
+        if window <= base:
+            return self.ratio(t, window)
+        pe, pt, _ = self._base(base)
+        lo = max(0, t + 1 - window)
+        tot = pt[t + 1] - pt[lo]
+        return (pe[t + 1] - pe[lo]) / tot if tot else 0.0
+
+    def avg_ratio(self, t: int, window: int, base: int = 5) -> float:
+        """Mean of the base ratios: ``avg_over_time(ratio_rate5m[W])``, i.e. Sloth's
+        ``sum_over_time / count_over_time`` period window. Every base interval
+        counts the same, whatever its traffic."""
+        if window <= base:
+            return self.ratio(t, window)
+        _, _, pr = self._base(base)
+        lo = max(0, t + 1 - window)
+        return (pr[t + 1] - pr[lo]) / (t + 1 - lo)
+
+    def window_ratio(self, method: str, t: int, window: int) -> float:
+        if method == "exact":
+            return self.ratio(t, window)
+        if method == "sum":
+            return self.derived_ratio(t, window)
+        if method == "avg":
+            return self.avg_ratio(t, window)
+        raise ValueError(f"unknown method {method!r}")
+
 
 def _poisson(rng: random.Random, lam: float) -> int:
     if lam <= 0:
@@ -413,13 +771,16 @@ def make_traffic(
 Strategy = Callable[[Traffic, int], bool]
 
 
-def mwmbr(rows: Sequence[BurnWindow], objective: float) -> Strategy:
+def mwmbr(rows: Sequence[BurnWindow], objective: float, method: str = "exact") -> Strategy:
+    """MWMBR alert. ``method`` picks how windows are computed: ``exact`` (raw rate
+    over the whole window), ``sum`` (ratio of sums of 5m rates, this module's derived
+    mode) or ``avg`` (mean of 5m ratios)."""
     budget = 1 - objective
 
     def firing(tr: Traffic, t: int) -> bool:
         return any(
-            tr.ratio(t, r.long_minutes) > r.burn * budget
-            and tr.ratio(t, r.short_minutes) > r.burn * budget
+            tr.window_ratio(method, t, r.long_minutes) > r.burn * budget
+            and tr.window_ratio(method, t, r.short_minutes) > r.burn * budget
             for r in rows
         )
 
@@ -576,6 +937,120 @@ def run_simulation(objective: float = 0.999, seed: int = 7, days: int = 30) -> s
     return "\n".join(lines)
 
 
+METHODS = {"exact": "exact", "sum": "ratio of sums", "avg": "avg of ratios"}
+
+
+def samples_read(window_minutes: int, series: int, interval_seconds: float) -> int:
+    """Samples a range query touches per evaluation: series x points in the window.
+    ``rate()`` and ``sum_over_time()`` both iterate every sample in the range."""
+    return round(series * window_minutes * 60 / interval_seconds)
+
+
+def _quantile(xs: list[float], q: float) -> float:
+    s = sorted(xs)
+    return s[min(len(s) - 1, int(q * len(s)))]
+
+
+def derived_report(objective: float = 0.999, seed: int = 7, days: int = 30) -> str:
+    """Exact vs derived (ratio of sums) vs Sloth-style avg of ratios, measured.
+
+    1. Per-window error against the exact ratio, in burn-rate units, over the demo
+       month (every minute with a full window).
+    2. The period window: error budget remaining at the end of the month.
+    3. MWMBR outcomes on the five demo incidents with each method.
+    4. Diurnal placement: one incident at the daily traffic peak vs the trough.
+    5. Query cost per evaluation for an illustrative cardinality.
+    """
+    period = days * 1440
+    budget = 1 - objective
+    policy = workbook_policy(days)
+    tr = make_traffic(period, DEMO_INCIDENTS, seed=seed)
+    windows = sorted({r.long_minutes for r in policy} | {r.short_minutes for r in policy})
+    lines = [
+        f"objective {objective:.3%} over {days}d, seed={seed}, demo traffic (diurnal +-60%)",
+        "base window 5m, evaluated every minute; errors in burn-rate units (ratio / budget)",
+        "",
+        "1) |window ratio - exact| / budget, every minute with a full window",
+        f"{'window':>8}  {'ratio of sums: p50':>19}{'p99':>8}{'max':>8}"
+        f"  {'avg of ratios: p50':>19}{'p99':>8}{'max':>8}",
+    ]
+    for w in windows[1:]:
+        cells = []
+        for m in ("sum", "avg"):
+            d = [
+                abs(tr.window_ratio(m, t, w) - tr.ratio(t, w)) / budget
+                for t in range(w - 1, period)
+            ]
+            cells.append(f"{_quantile(d, 0.5):>19.4f}{_quantile(d, 0.99):>8.3f}{max(d):>8.2f}")
+        lines.append(f"{prom_duration(w):>8}  " + "  ".join(cells))
+
+    lines += ["", f"2) error budget remaining at the end of the {days}d period"]
+    for m, label in METHODS.items():
+        rem = 1 - tr.window_ratio(m, period - 1, period) / budget
+        lines.append(f"   {label:<15}{rem:>9.2%}")
+
+    page = [r for r in policy if r.severity == "page"]
+    ticket = [r for r in policy if r.severity == "ticket"]
+    lines += [
+        "",
+        "3) MWMBR on the demo incidents: detection / reset (+re-fires), per method",
+    ]
+    w = 18
+    for sev, rows in (("page", page), ("ticket", ticket)):
+        att = max(r.long_minutes for r in rows)
+        reps = {m: evaluate(tr, mwmbr(rows, objective, m), m, DEMO_INCIDENTS, att) for m in METHODS}
+        head = f"{sev:<20}" + "".join(f"{lab:>{w}}" for lab in METHODS.values())
+        lines += [head, "-" * len(head)]
+        for inc in DEMO_INCIDENTS:
+            cells = []
+            for m in METHODS:
+                o = reps[m].outcomes[inc.name]
+                if math.isinf(o.detect_min):
+                    cell = "missed"
+                else:
+                    cell = f"{_fmt_minutes(o.detect_min)} / {_fmt_minutes(o.reset_min)}"
+                    cell += f" (+{o.refires})" if o.refires else ""
+                cells.append(f"{cell:>{w}}")
+            lines.append(f"{inc.name:<20}" + "".join(cells))
+        lines.append(
+            f"{'episodes / false':<20}"
+            + "".join(f"{f'{r.episodes} / {r.false_episodes}':>{w}}" for r in reps.values())
+        )
+        lines.append("")
+
+    lines += [
+        "4) same incident at the daily traffic peak (1.6x mean) vs trough (0.4x),",
+        "   no noise, 0.02% background: page detection time per method",
+        f"{'incident':<16}{'at':>8}{'budget':>9}"
+        + "".join(f"{lab:>16}" for lab in METHODS.values()),
+    ]
+    for name, ratio, dur in (("2% for 1h", 0.02, 60), ("1% for 4h", 0.01, 240)):
+        for where, mid in (("peak", 360), ("trough", 1080)):
+            inc = Incident(name, 2 * 1440 + mid - dur // 2, dur, ratio)
+            t2 = make_traffic(7 * 1440, [inc], blips_per_day=0, noise=False)
+            spent = budget_spent(t2, inc.start, inc.end, objective, period)
+            cells = [
+                _fmt_minutes(
+                    evaluate(t2, mwmbr(page, objective, m), m, [inc], 360).outcomes[name].detect_min
+                )
+                for m in METHODS
+            ]
+            lines.append(f"{name:<16}{where:>8}{spent:>9.2%}" + "".join(f"{c:>16}" for c in cells))
+
+    series, scrape, ev = 500, 15, 60
+    lines += [
+        "",
+        f"5) samples read per evaluation, assuming {series} raw counter series per SLO",
+        f"   (codes x pods x models), {scrape}s scrape, {ev}s rule evaluation",
+        f"{'window':>8}{'exact (raw)':>14}{'derived (2 records)':>21}{'ratio':>8}",
+    ]
+    for wm in (360, 4320, period):
+        raw = samples_read(wm, series, scrape)
+        der = samples_read(wm, 2, ev)
+        lines.append(f"{prom_duration(wm):>8}{raw:>14,}{der:>21,}{raw / der:>7.0f}x")
+    return "\n".join(lines)
+
+
 def detection_table(objective: float, days: int = 30) -> str:
     period = days * 1440
     policy = workbook_policy(days)
@@ -631,6 +1106,19 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--latency-metric", help="classic histogram base name")
     r.add_argument("--threshold", type=float, help="latency threshold in seconds (a bucket le)")
     r.add_argument("--selector", default="", help='label matchers, e.g. model_name="llama"')
+    r.add_argument(
+        "--mode",
+        choices=("exact", "derived"),
+        default="exact",
+        help="derived: long windows from the 5m rate records (ratio of sums)",
+    )
+
+    g = sub.add_parser("dashboard", help="emit a Grafana dashboard JSON over the SLO records")
+    g.add_argument("--period-days", type=int, default=30)
+
+    d = sub.add_parser("derive", help="measure exact vs derived vs avg-of-ratios windows")
+    d.add_argument("--objective", type=float, default=0.999)
+    d.add_argument("--seed", type=int, default=7)
 
     t = sub.add_parser("table", help="closed-form detection times per error ratio")
     t.add_argument("--objective", type=float, default=0.999)
@@ -660,15 +1148,25 @@ def main(argv: Sequence[str] | None = None) -> int:
                 args.threshold,
                 args.selector,
                 args.period_days,
+                args.mode,
             )
         elif args.error_query and args.total_query:
             spec = SLOSpec(
-                args.slo, args.objective, args.error_query, args.total_query, args.period_days
+                args.slo,
+                args.objective,
+                args.error_query,
+                args.total_query,
+                args.period_days,
+                mode=args.mode,
             )
         else:
             print("need --error-query and --total-query, or --latency-metric", file=sys.stderr)
             return 2
         sys.stdout.write(to_yaml(rule_groups(spec)))
+    elif args.cmd == "dashboard":
+        print(json.dumps(dashboard(args.period_days), indent=2))
+    elif args.cmd == "derive":
+        print(derived_report(args.objective, args.seed))
     elif args.cmd == "table":
         print(detection_table(args.objective, args.period_days))
     elif args.cmd == "simulate":

@@ -1,6 +1,16 @@
 groups:
   - name: "slo-ttft-500ms-recording"
     rules:
+      - record: "slo:sli_error:rate5m"
+        expr: |
+          sum(rate(vllm:time_to_first_token_seconds_count{model_name="llama-3.1-8b"}[5m])) - sum(rate(vllm:time_to_first_token_seconds_bucket{model_name="llama-3.1-8b",le="0.5"}[5m]))
+        labels:
+          slo: "ttft-500ms"
+      - record: "slo:sli_total:rate5m"
+        expr: |
+          sum(rate(vllm:time_to_first_token_seconds_count{model_name="llama-3.1-8b"}[5m]))
+        labels:
+          slo: "ttft-500ms"
       - record: "slo:sli_error:ratio_rate5m"
         expr: |
           1 - (
@@ -46,6 +56,23 @@ groups:
           )
         labels:
           slo: "ttft-500ms"
+      - record: "slo:sli_error:ratio_rate30d"
+        expr: |
+          sum_over_time(slo:sli_error:rate5m{slo="ttft-500ms"}[30d])
+          /
+          sum_over_time(slo:sli_total:rate5m{slo="ttft-500ms"}[30d])
+        labels:
+          slo: "ttft-500ms"
+      - record: "slo:objective:ratio"
+        expr: |
+          vector(0.99)
+        labels:
+          slo: "ttft-500ms"
+      - record: "slo:error_budget:remaining_ratio"
+        expr: |
+          1 - slo:sli_error:ratio_rate30d{slo="ttft-500ms"} / 0.01
+        labels:
+          slo: "ttft-500ms"
   - name: "slo-ttft-500ms-alerts"
     rules:
       - alert: "ErrorBudgetBurn"
@@ -80,3 +107,13 @@ groups:
         annotations:
           summary: "SLO ttft-500ms is burning its error budget (ticket)"
           description: "Objective 99% over 30d. Windows: 3d/6h @ 1x."
+      - alert: "ErrorBudgetExhausted"
+        expr: |
+          slo:error_budget:remaining_ratio{slo="ttft-500ms"} <= 0
+        for: "15m"
+        labels:
+          severity: "ticket"
+          slo: "ttft-500ms"
+        annotations:
+          summary: "SLO ttft-500ms has spent its 30d error budget"
+          description: "Budget remaining {{ $value | humanizePercentage }}. Error-budget policy: freeze risky releases until it recovers."
