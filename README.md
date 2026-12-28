@@ -30,6 +30,7 @@ Kubernetes-native ML platforms.
 | 11 | [model-registry](modules/11-model-registry) | Versioning, stage promotion and lineage for model artifacts (SQLite-backed) |
 | 12 | [canary-router](modules/12-canary-router) | Shadow/canary routing between model versions with a statistical promote/rollback decision |
 | 13 | [dcgm-gpu-report](modules/13-dcgm-gpu-report) | Turn DCGM exporter metrics into a GPU utilization and waste report |
+| 14 | [otel-genai-tracing](modules/14-otel-genai-tracing) | Trace LLM calls with OpenTelemetry GenAI semantic conventions |
 <!-- MODULES:END -->
 
 See [ROADMAP.md](ROADMAP.md) for what's next.

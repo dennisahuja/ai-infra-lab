@@ -5,7 +5,9 @@ description = "Hands-on MLOps & AI infrastructure lab"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
-dependencies = []
+dependencies = [
+    "opentelemetry-sdk>=1.30",
+]
 
 [dependency-groups]
 dev = ["pytest>=8", "pyyaml>=6", "ruff>=0.6"]
