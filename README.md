@@ -31,6 +31,7 @@ Kubernetes-native ML platforms.
 | 12 | [canary-router](modules/12-canary-router) | Shadow/canary routing between model versions with a statistical promote/rollback decision |
 | 13 | [dcgm-gpu-report](modules/13-dcgm-gpu-report) | Turn DCGM exporter metrics into a GPU utilization and waste report |
 | 14 | [otel-genai-tracing](modules/14-otel-genai-tracing) | Trace LLM calls with OpenTelemetry GenAI semantic conventions |
+| 15 | [pii-redaction-middleware](modules/15-pii-redaction-middleware) | Redact PII from prompts and completions before they reach logs or vendors |
 <!-- MODULES:END -->
 
 See [ROADMAP.md](ROADMAP.md) for what's next.
