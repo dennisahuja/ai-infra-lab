@@ -22,7 +22,7 @@ Status: ✅ done · 🚧 in progress · 🔜 planned
 | 13 | [dcgm-gpu-report](modules/13-dcgm-gpu-report) | Turn DCGM exporter metrics into a GPU utilization and waste report | ✅ |
 | 14 | [otel-genai-tracing](modules/14-otel-genai-tracing) | Trace LLM calls with OpenTelemetry GenAI semantic conventions | ✅ |
 | 15 | [pii-redaction-middleware](modules/15-pii-redaction-middleware) | Redact PII from prompts and completions before they reach logs or vendors | ✅ |
-| 16 | rag-retrieval-metrics | Measure retrieval quality: recall@k, MRR, nDCG | 🔜 |
+| 16 | [rag-retrieval-metrics](modules/16-rag-retrieval-metrics) | Measure retrieval quality: recall@k, MRR, nDCG | ✅ |
 | 17 | multi-lora-planner | How many LoRA adapters can be served on one base model, and at what cost? | 🔜 |
 | 18 | gpu-binpacking-sim | Scheduling inference pods onto GPUs: whole-GPU vs MIG vs time-slicing | 🔜 |
 | 19 | feature-store-mini | Point-in-time-correct joins between an offline and an online store | 🔜 |
