@@ -34,6 +34,7 @@ Kubernetes-native ML platforms.
 | 15 | [pii-redaction-middleware](modules/15-pii-redaction-middleware) | Redact PII from prompts and completions before they reach logs or vendors |
 | 16 | [rag-retrieval-metrics](modules/16-rag-retrieval-metrics) | Measure retrieval quality: recall@k, MRR, nDCG |
 | 17 | [multi-lora-planner](modules/17-multi-lora-planner) | How many LoRA adapters can be served on one base model, and at what cost? |
+| 18 | [gpu-binpacking-sim](modules/18-gpu-binpacking-sim) | Scheduling inference pods onto GPUs: whole-GPU vs MIG vs time-slicing |
 <!-- MODULES:END -->
 
 See [ROADMAP.md](ROADMAP.md) for what's next.
